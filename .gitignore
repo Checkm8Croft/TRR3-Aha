@@ -1,0 +1,14 @@
+# Game data and derived files must never be committed
+work/
+staging/
+scratch/
+*.TR2
+*.SFX
+*.wav
+*.PDP
+*.TRG
+_backup_aha/
+# Python
+__pycache__/
+*.pyc
+.DS_Store
