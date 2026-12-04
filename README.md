@@ -13,7 +13,8 @@ enables that sound and TR3's `MAIN.SFX` has no matching sample, so the game stay
    install** (no game audio is distributed with this tool).
 2. Converts it to TR3's sample format (mono, 16-bit, 22050 Hz) and appends it to
    `3\SFX\MAIN.SFX`.
-3. Adds a sound entry for ID 62 to the end of all 22 TR3 level files (`3\DATA\*.TR2`).
+3. Adds a sound entry for ID 62 to the end of all 22 TR3 level files (`3\DATA\*.TR2`) and the
+   6 Gold levels (*The Lost Artifact*, `3\DATA\LA\*.TR2`).
 
 Originals are saved to `3\_backup_aha\` first and are never overwritten.
 
@@ -41,14 +42,15 @@ The game folder is auto-detected for the default Steam location. Otherwise pass 
 py -3 tr3_aha.py install --game-dir "D:\Games\Tomb Raider I-III Remastered"
 ```
 
-Other options: `--dry-run` (show changes without writing), `--force` (accept files that
-changed since the last install), `--remove-backup` (with `restore`: delete the backup folder).
+Other options: `--dry-run` (show changes without writing), `--no-gold` (leave the Gold levels
+alone), `--force` (accept files that changed since the last install), `--remove-backup` (with
+`restore`: delete the backup folder).
 
 ## Notes and limitations
 
 - **Verified in game:** TR3 Remastered, level JUNGLE – the "aha" plays on pickups at normal
-  speed. The other 21 levels are patched with the identical procedure but have not each been
-  playtested.
+  speed. The other main levels and the Gold levels are patched with the identical procedure
+  but have not each been playtested (Gold: in-game test pending).
 - `MAIN.SFX` is replaced as a whole, so this conflicts with other mods that also replace
   TR3's `MAIN.SFX`. Install order matters; `restore` returns the vanilla file.
 - A Steam update or "Verify integrity of game files" restores the originals. Run `install`

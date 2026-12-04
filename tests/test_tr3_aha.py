@@ -94,7 +94,7 @@ class InstallRestoreTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         g = self.game = self.tmp.name
-        for d in ("2/DATA", "2/SFX", "3/DATA", "3/SFX"):
+        for d in ("2/DATA", "2/SFX", "3/DATA", "3/DATA/LA", "3/SFX"):
             os.makedirs(os.path.join(g, d))
         # TR2: one level that maps ID 62 -> SoundDetails #1 -> SampleIndices[1] (= 10 + 1 = wav #11)
         tr2 = make_level([5, t.SOUND_ID, 70])
@@ -103,9 +103,10 @@ class InstallRestoreTests(unittest.TestCase):
         # SoundDetails entries in make_level use sample = index, so ID 62 (index 1) -> SampleIndices[1] -> 11
         for name in ("A.TR2", "B.TR2"):
             open(os.path.join(g, "3", "DATA", name), "wb").write(make_level([1, 2, 3]))
+        open(os.path.join(g, "3", "DATA", "LA", "GOLD.TR2"), "wb").write(make_level([1, 2, 3, 4]))
         open(os.path.join(g, "3", "SFX", "MAIN.SFX"), "wb").write(make_sfx(22050, 6))
         self.orig = {n: open(os.path.join(g, "3", s, n), "rb").read()
-                     for s, n in (("DATA", "A.TR2"), ("DATA", "B.TR2"), ("SFX", "MAIN.SFX"))}
+                     for s, n in (("DATA", "A.TR2"), ("DATA", "B.TR2"), ("DATA/LA", "GOLD.TR2"), ("SFX", "MAIN.SFX"))}
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -114,12 +115,12 @@ class InstallRestoreTests(unittest.TestCase):
         return t.main(list(argv) + ["--game-dir", self.game])
 
     def read3(self, sub, name):
-        return open(os.path.join(self.game, "3", sub, name), "rb").read()
+        return open(os.path.join(self.game, "3", *sub.split("/"), name), "rb").read()
 
     def test_install_status_restore(self):
         self.assertEqual(self.run_cmd("install"), 0)
-        for name in ("A.TR2", "B.TR2"):
-            sec = t.parse_sound_section(self.read3("DATA", name))
+        for sub, name in (("DATA", "A.TR2"), ("DATA", "B.TR2"), ("DATA/LA", "GOLD.TR2")):
+            sec = t.parse_sound_section(self.read3(sub, name))
             self.assertNotEqual(sec["smap"][t.SOUND_ID], -1)
         sfx = self.read3("SFX", "MAIN.SFX")
         wavs = t.find_wavs(sfx)
@@ -134,7 +135,19 @@ class InstallRestoreTests(unittest.TestCase):
         self.assertEqual(self.run_cmd("restore"), 0)
         self.assertEqual(self.read3("DATA", "A.TR2"), self.orig["A.TR2"])
         self.assertEqual(self.read3("DATA", "B.TR2"), self.orig["B.TR2"])
+        self.assertEqual(self.read3("DATA/LA", "GOLD.TR2"), self.orig["GOLD.TR2"])
         self.assertEqual(self.read3("SFX", "MAIN.SFX"), self.orig["MAIN.SFX"])
+
+    def test_no_gold_leaves_gold_levels_alone(self):
+        self.assertEqual(self.run_cmd("install", "--no-gold"), 0)
+        self.assertEqual(self.read3("DATA/LA", "GOLD.TR2"), self.orig["GOLD.TR2"])
+        self.assertFalse(os.path.exists(os.path.join(self.game, "3", t.BACKUP_NAME, "LA")))
+        self.assertNotEqual(self.read3("DATA", "A.TR2"), self.orig["A.TR2"])
+        # a later full install then picks up the Gold levels too
+        self.assertEqual(self.run_cmd("install"), 0)
+        self.assertNotEqual(self.read3("DATA/LA", "GOLD.TR2"), self.orig["GOLD.TR2"])
+        self.assertEqual(self.run_cmd("restore"), 0)
+        self.assertEqual(self.read3("DATA/LA", "GOLD.TR2"), self.orig["GOLD.TR2"])
 
     def test_dry_run_writes_nothing(self):
         self.assertEqual(self.run_cmd("install", "--dry-run"), 0)

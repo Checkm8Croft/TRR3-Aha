@@ -8,7 +8,8 @@ This tool:
   1. extracts the "aha" sample from YOUR OWN Tomb Raider II Remastered install
      (nothing from the game is shipped with this tool),
   2. converts it to the TR3 sample format and appends it to TR3's MAIN.SFX,
-  3. enables sound ID 62 in every TR3 level (.TR2).
+  3. enables sound ID 62 in every TR3 level (.TR2), including the Gold levels
+     (The Lost Artifact, 3\\DATA\\LA).
 
 Commands: install | restore | status      (stdlib only, Python 3.8+)
 Originals are backed up to <game>/3/_backup_aha/ and never overwritten.
@@ -234,10 +235,30 @@ def resolve_game_dir(arg):
                     "(it must contain the '2' and '3' folders)")
 
 
-def tr3_files(tr3):
-    files = [("DATA", n) for n in list_ext(os.path.join(tr3, "DATA"), ".TR2")]
-    files.append(("SFX", "MAIN.SFX"))
+def tr3_files(tr3, include_gold=True):
+    """
+    Return [(key, relpath)] for every file the tool may change. `key` is the name used in the
+    backup folder and in the manifest: the plain file name, or 'LA/<name>' for Gold levels.
+    """
+    data = os.path.join(tr3, "DATA")
+    files = [(n, os.path.join("DATA", n)) for n in list_ext(data, ".TR2")]
+    la = os.path.join(data, "LA")
+    if include_gold and os.path.isdir(la):
+        files += [("LA/" + n, os.path.join("DATA", "LA", n)) for n in list_ext(la, ".TR2")]
+    files.append(("MAIN.SFX", os.path.join("SFX", "MAIN.SFX")))
     return files
+
+
+def key_to_rel(key):
+    if key.upper() == "MAIN.SFX":
+        return os.path.join("SFX", "MAIN.SFX")
+    if key.startswith("LA/"):
+        return os.path.join("DATA", "LA", key[3:])
+    return os.path.join("DATA", key)
+
+
+def backup_path(backup, key):
+    return os.path.join(backup, *key.split("/"))
 
 
 def load_manifest(backup):
@@ -259,37 +280,37 @@ def cmd_install(args):
     tr3, tr2 = os.path.join(game, "3"), os.path.join(game, "2")
     backup = os.path.join(tr3, BACKUP_NAME)
     manifest = load_manifest(backup)
-    targets = tr3_files(tr3)
+    targets = tr3_files(tr3, include_gold=not args.no_gold)
 
     # 1) Make sure every original is backed up, and decide which bytes are "original".
     originals = {}
-    for sub, name in targets:
-        cur = os.path.join(tr3, sub, name)
-        bak = os.path.join(backup, name)
-        known = manifest["files"].get(name)
+    for key, rel in targets:
+        cur = os.path.join(tr3, rel)
+        bak = backup_path(backup, key)
+        known = manifest["files"].get(key)
         cur_md5 = md5_file(cur)
         if os.path.exists(bak):
             bak_md5 = md5_file(bak)
             if known and bak_md5 != known["original_md5"]:
-                raise ToolError("backup of %s does not match the manifest; aborting" % name)
+                raise ToolError("backup of %s does not match the manifest; aborting" % key)
             if known and cur_md5 not in (known["original_md5"], known["patched_md5"]):
                 if not args.force:
                     raise ToolError("%s changed since the last install (game update or another mod); "
-                                    "re-run with --force to treat the current file as the new original" % name)
+                                    "re-run with --force to treat the current file as the new original" % key)
                 if not args.dry_run:
                     shutil.copy2(cur, bak)
-                originals[name] = read_file(cur)
+                originals[key] = read_file(cur)
             else:
-                originals[name] = read_file(bak)
+                originals[key] = read_file(bak)
         else:
             data = read_file(cur)
-            if name.upper().endswith(".TR2") and level_has_sound(data):
+            if key.upper().endswith(".TR2") and level_has_sound(data):
                 raise ToolError("%s already has sound %d enabled and no backup exists; "
-                                "restore the original file first (Steam: verify integrity)" % (name, SOUND_ID))
+                                "restore the original file first (Steam: verify integrity)" % (key, SOUND_ID))
             if not args.dry_run:
-                os.makedirs(backup, exist_ok=True)
+                os.makedirs(os.path.dirname(bak), exist_ok=True)
                 shutil.copy2(cur, bak)
-            originals[name] = data
+            originals[key] = data
 
     # 2) Sample: extract from TR2, convert to the TR3 sample format.
     sfx_orig = originals["MAIN.SFX"]
@@ -302,29 +323,29 @@ def cmd_install(args):
 
     # 3) Patch levels.
     files = {}
-    for sub, name in targets:
-        if name == "MAIN.SFX":
+    for key, rel in targets:
+        if key == "MAIN.SFX":
             continue
-        orig = originals[name]
+        orig = originals[key]
         try:
             patched = patch_level(orig, new_number)
         except ToolError as e:
-            print("  %-14s skipped (%s)" % (name, e))
+            print("  %-18s skipped (%s)" % (key, e))
             continue
         if patched is None:
-            print("  %-14s skipped (sound %d already mapped in the original)" % (name, SOUND_ID))
+            print("  %-18s skipped (sound %d already mapped in the original)" % (key, SOUND_ID))
             continue
-        files[name] = (sub, md5_bytes(orig), patched)
-        print("  %-14s ok (+%d bytes)" % (name, len(patched) - len(orig)))
+        files[key] = (rel, md5_bytes(orig), patched)
+        print("  %-18s ok (+%d bytes)" % (key, len(patched) - len(orig)))
 
     if args.dry_run:
         print("dry run: %d level(s) would be patched, MAIN.SFX %d -> %d samples" % (len(files), len(wavs), len(wavs) + 1))
         return
 
-    for name, (sub, orig_md5, patched) in files.items():
-        write_atomic(os.path.join(tr3, sub, name), patched)
-        manifest["files"][name] = {"original_md5": orig_md5, "patched_md5": md5_bytes(patched)}
-    write_atomic(os.path.join(tr3, "SFX", "MAIN.SFX"), new_sfx)
+    for key, (rel, orig_md5, patched) in files.items():
+        write_atomic(os.path.join(tr3, rel), patched)
+        manifest["files"][key] = {"original_md5": orig_md5, "patched_md5": md5_bytes(patched)}
+    write_atomic(os.path.join(tr3, key_to_rel("MAIN.SFX")), new_sfx)
     manifest["files"]["MAIN.SFX"] = {"original_md5": md5_bytes(sfx_orig), "patched_md5": md5_bytes(new_sfx)}
     save_manifest(backup, manifest)
     print("done: %d level(s) patched, MAIN.SFX now has %d samples. Backups in %s" % (len(files), len(wavs) + 1, backup))
@@ -337,19 +358,21 @@ def cmd_restore(args):
     if not os.path.isdir(backup):
         raise ToolError("no backup folder found at %s" % backup)
     count = 0
-    for name in sorted(os.listdir(backup)):
-        if name == MANIFEST_NAME:
-            continue
-        sub = "SFX" if name.upper() == "MAIN.SFX" else "DATA"
-        dst = os.path.join(tr3, sub, name)
-        data = read_file(os.path.join(backup, name))
-        if args.dry_run:
-            print("  would restore %s" % name)
-            continue
-        write_atomic(dst, data)
-        if md5_file(dst) != md5_bytes(data):
-            raise ToolError("verification failed for %s" % name)
-        count += 1
+    for root, _dirs, names in os.walk(backup):
+        for name in sorted(names):
+            full = os.path.join(root, name)
+            key = os.path.relpath(full, backup).replace(os.sep, "/")
+            if key == MANIFEST_NAME:
+                continue
+            dst = os.path.join(tr3, key_to_rel(key))
+            data = read_file(full)
+            if args.dry_run:
+                print("  would restore %s" % key)
+                continue
+            write_atomic(dst, data)
+            if md5_file(dst) != md5_bytes(data):
+                raise ToolError("verification failed for %s" % key)
+            count += 1
     if args.dry_run:
         return
     if args.remove_backup:
@@ -362,17 +385,17 @@ def cmd_status(args):
     tr3 = os.path.join(game, "3")
     manifest = load_manifest(os.path.join(tr3, BACKUP_NAME))
     patched = 0
-    levels = [n for sub, n in tr3_files(tr3) if sub == "DATA"]
-    for name in levels:
-        d = read_file(os.path.join(tr3, "DATA", name))
+    levels = [(k, r) for k, r in tr3_files(tr3, include_gold=not args.no_gold) if k != "MAIN.SFX"]
+    for key, rel in levels:
+        d = read_file(os.path.join(tr3, rel))
         try:
             mapped = parse_sound_section(d)["smap"][SOUND_ID] != -1
         except ToolError:
-            print("  %-14s unreadable" % name)
+            print("  %-18s unreadable" % key)
             continue
         patched += mapped
-        print("  %-14s %s" % (name, "patched" if mapped else "original"))
-    sfx = read_file(os.path.join(tr3, "SFX", "MAIN.SFX"))
+        print("  %-18s %s" % (key, "patched" if mapped else "original"))
+    sfx = read_file(os.path.join(tr3, key_to_rel("MAIN.SFX")))
     known = manifest["files"].get("MAIN.SFX")
     state = "unknown (no manifest)" if not known else (
         "patched" if md5_bytes(sfx) == known["patched_md5"] else
@@ -388,6 +411,7 @@ def main(argv=None):
                                       "default: Steam location or $TRR_DIR")
     p.add_argument("--dry-run", action="store_true", help="show what would change without writing")
     p.add_argument("--force", action="store_true", help="install: accept files changed since last install")
+    p.add_argument("--no-gold", action="store_true", help="install/status: leave the Gold levels (3\\DATA\\LA) alone")
     p.add_argument("--remove-backup", action="store_true", help="restore: delete the backup folder afterwards")
     args = p.parse_args(argv)
     try:

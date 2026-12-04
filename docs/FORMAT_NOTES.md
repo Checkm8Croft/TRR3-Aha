@@ -41,7 +41,20 @@ the data but not confirmed by other sources; **unknown** = not understood yet.
   reference numbers above 369). Leaving it unchanged worked.
 - TR3's samples contain no copy of the TR2 "aha" (no identical or same-size blob).
 
+## Gold (The Lost Artifact, `3\DATA\LA`)
+
+- **Verified:** 6 levels (CHUNNEL, SCOTLAND, SLINC, UNDERSEA, WILLSDEN, ZOO), same TR3 level
+  format and sound-section layout; `SoundMap[62] == -1` in all of them.
+- **Observed:** there is no separate `MAIN.SFX` for Gold and the levels reference sample numbers
+  up to 369 only, so they appear to share `3\SFX\MAIN.SFX`.
+  Whether the game really loads Gold sounds from the shared file is to be confirmed in game.
+- Backups of Gold levels go to `_backup_aha\LA\`; manifest keys are `LA/<name>`.
+
 ## Not investigated
+
+- `3\DATA\DLC\MISSINGSOUNDS.MSS` (16,948 bytes). **Observed:** it starts with the same kind of
+  370 × int16 table as `MAIN.SFX` (entry 62 is `-1`), has 328 used entries and no WAV data, and
+  is followed by a table whose first count is 328. Purpose unknown; it is not needed for this patch.
 
 - `.TRG`, `.PDP`, `.MAP`, `.TEX` companions (not needed for this change).
 - Localised folders under `3\SFX\` (DE, ES, FR, IT, RU).
