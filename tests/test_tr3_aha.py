@@ -36,7 +36,8 @@ def make_level(mapped_ids, n_si=None):
 
 
 def make_sfx(rate, count):
-    header = struct.pack("<370h", *range(370))
+    # sample table: identity for the first 300 slots, the rest unused (-1)
+    header = struct.pack("<370h", *[i if i < 300 else -1 for i in range(370)])
     return header + b"".join(make_wav(rate, 50 + i) for i in range(count))
 
 
@@ -66,6 +67,31 @@ class SoundSectionTests(unittest.TestCase):
     def test_garbage_rejected(self):
         with self.assertRaises(t.ToolError):
             t.parse_sound_section(b"\x01\x02\x03" * 5000)
+
+
+class SampleTableTests(unittest.TestCase):
+    def test_choose_slot_skips_used_and_mapped(self):
+        lut = [-1] * 370
+        lut[0], lut[2] = 0, 2
+        self.assertEqual(t.choose_lut_slot(lut, {1}), 3)       # 0 and 2 mapped, 1 referenced
+        self.assertEqual(t.choose_lut_slot(lut, set()), 1)
+
+    def test_choose_slot_prefers_slot_free_in_mss(self):
+        lut = [-1] * 370
+        mss = [5] * 370
+        mss[7] = -1
+        self.assertEqual(t.choose_lut_slot(lut, set(), mss), 7)
+        self.assertEqual(t.choose_lut_slot(lut, set(), [5] * 370), 0)  # falls back when none is free in MSS
+
+    def test_no_free_slot(self):
+        with self.assertRaises(t.ToolError):
+            t.choose_lut_slot(list(range(370)), set())
+
+    def test_set_entry_only_changes_two_bytes(self):
+        sfx = make_sfx(22050, 3)
+        out = t.set_lut_entry(sfx, 305, 99)
+        self.assertEqual(t.read_lut(out)[305], 99)
+        self.assertEqual(sum(a != b for a, b in zip(sfx, out)), 2)
 
 
 class AudioTests(unittest.TestCase):
@@ -126,6 +152,14 @@ class InstallRestoreTests(unittest.TestCase):
         wavs = t.find_wavs(sfx)
         self.assertEqual(len(wavs), 7)
         self.assertEqual(t.wav_rate(sfx, wavs[-1][0]), 22050)
+        # Gold levels reach the new wav (#6) through a free slot of the sample table; main levels directly
+        lut, orig_lut = t.read_lut(sfx), t.read_lut(self.orig["MAIN.SFX"])
+        changed = [i for i in range(370) if lut[i] != orig_lut[i]]
+        self.assertEqual(len(changed), 1)
+        slot = changed[0]
+        self.assertEqual((orig_lut[slot], lut[slot]), (-1, 6))
+        self.assertEqual(self.last_sample("DATA", "A.TR2"), 6)
+        self.assertEqual(self.last_sample("DATA/LA", "GOLD.TR2"), slot)
         # second run is a no-op in effect (idempotent)
         before = {n: self.read3("DATA", n) for n in ("A.TR2", "B.TR2")}
         self.assertEqual(self.run_cmd("install"), 0)
@@ -138,8 +172,15 @@ class InstallRestoreTests(unittest.TestCase):
         self.assertEqual(self.read3("DATA/LA", "GOLD.TR2"), self.orig["GOLD.TR2"])
         self.assertEqual(self.read3("SFX", "MAIN.SFX"), self.orig["MAIN.SFX"])
 
+    def last_sample(self, sub, name):
+        d = self.read3(sub, name)
+        sec = t.parse_sound_section(d)
+        return struct.unpack_from("<I", d, sec["p_si"] + 4 + 4 * (sec["n_si"] - 1))[0]
+
     def test_no_gold_leaves_gold_levels_alone(self):
         self.assertEqual(self.run_cmd("install", "--no-gold"), 0)
+        # without Gold the sample table is left untouched
+        self.assertEqual(self.read3("SFX", "MAIN.SFX")[:740], self.orig["MAIN.SFX"][:740])
         self.assertEqual(self.read3("DATA/LA", "GOLD.TR2"), self.orig["GOLD.TR2"])
         self.assertFalse(os.path.exists(os.path.join(self.game, "3", t.BACKUP_NAME, "LA")))
         self.assertNotEqual(self.read3("DATA", "A.TR2"), self.orig["A.TR2"])

@@ -12,3 +12,4 @@ _backup_aha/
 __pycache__/
 *.pyc
 .DS_Store
+staging_gold/

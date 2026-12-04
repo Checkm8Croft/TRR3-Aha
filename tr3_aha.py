@@ -8,8 +8,9 @@ This tool:
   1. extracts the "aha" sample from YOUR OWN Tomb Raider II Remastered install
      (nothing from the game is shipped with this tool),
   2. converts it to the TR3 sample format and appends it to TR3's MAIN.SFX,
-  3. enables sound ID 62 in every TR3 level (.TR2), including the Gold levels
-     (The Lost Artifact, 3\\DATA\\LA).
+  3. enables sound ID 62 in every TR3 level (.TR2),
+  4. for the Gold levels (The Lost Artifact, 3\\DATA\\LA), which reach samples through the
+     370-entry lookup table at the start of MAIN.SFX, also claims one free table slot.
 
 Commands: install | restore | status      (stdlib only, Python 3.8+)
 Originals are backed up to <game>/3/_backup_aha/ and never overwritten.
@@ -224,6 +225,45 @@ def append_wav_to_sfx(sfx, wav):
     return sfx + wav, len(wavs)
 
 
+LUT_BYTES = SOUNDMAP_ENTRIES * 2   # MAIN.SFX starts with 370 x int16
+
+
+def read_lut(blob):
+    """The 370-entry table at the start of MAIN.SFX / MISSINGSOUNDS.MSS (-1 = unused)."""
+    return list(struct.unpack_from("<%dh" % SOUNDMAP_ENTRIES, blob, 0))
+
+
+def referenced_samples(level_blobs):
+    """All sample numbers listed in the SampleIndices of the given levels."""
+    used = set()
+    for d in level_blobs:
+        sec = parse_sound_section(d)
+        used.update(struct.unpack_from("<%dI" % sec["n_si"], d, sec["p_si"] + 4))
+    return used
+
+
+def choose_lut_slot(lut, used_by_gold, mss_lut=None):
+    """
+    Gold levels reach samples through the table at the start of MAIN.SFX: sample number n
+    means wav number lut[n]. Pick the smallest unused slot (lut[n] == -1, not referenced by
+    any Gold level); prefer one that is also unused in MISSINGSOUNDS.MSS when available.
+    """
+    free = [i for i in range(SOUNDMAP_ENTRIES) if lut[i] == -1 and i not in used_by_gold]
+    if mss_lut is not None:
+        free_both = [i for i in free if mss_lut[i] == -1]
+        if free_both:
+            return free_both[0]
+    if not free:
+        raise ToolError("no free slot in the MAIN.SFX sample table for the Gold levels")
+    return free[0]
+
+
+def set_lut_entry(sfx, slot, wav_number):
+    head = bytearray(sfx[:LUT_BYTES])
+    struct.pack_into("<h", head, slot * 2, wav_number)
+    return bytes(head) + sfx[LUT_BYTES:]
+
+
 # --------------------------------------------------------------------------- game layout
 
 def resolve_game_dir(arg):
@@ -321,6 +361,19 @@ def cmd_install(args):
     print("sample: TR2 sample #%d (via %s), converted to %d Hz, %d bytes" % (src_number, src_level, target_rate, len(wav)))
     new_sfx, new_number = append_wav_to_sfx(sfx_orig, wav)
 
+    # Gold levels (3\\DATA\\LA) go through the lookup table at the start of MAIN.SFX, so they need a
+    # table slot that points at the new wav; main-campaign levels use the wav number directly.
+    gold_keys = [k for k, _ in targets if k.startswith("LA/")]
+    gold_slot = None
+    if gold_keys:
+        mss_path = os.path.join(tr3, "DATA", "DLC", "MISSINGSOUNDS.MSS")
+        mss_lut = None
+        if os.path.isfile(mss_path) and os.path.getsize(mss_path) >= LUT_BYTES:
+            mss_lut = read_lut(read_file(mss_path))
+        gold_slot = choose_lut_slot(read_lut(sfx_orig), referenced_samples(originals[k] for k in gold_keys), mss_lut)
+        new_sfx = set_lut_entry(new_sfx, gold_slot, new_number)
+        print("gold: sample table slot %d -> wav #%d" % (gold_slot, new_number))
+
     # 3) Patch levels.
     files = {}
     for key, rel in targets:
@@ -328,7 +381,7 @@ def cmd_install(args):
             continue
         orig = originals[key]
         try:
-            patched = patch_level(orig, new_number)
+            patched = patch_level(orig, gold_slot if key.startswith("LA/") else new_number)
         except ToolError as e:
             print("  %-18s skipped (%s)" % (key, e))
             continue

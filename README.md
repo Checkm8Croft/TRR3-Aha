@@ -16,6 +16,9 @@ enables that sound and TR3's `MAIN.SFX` has no matching sample, so the game stay
 3. Adds a sound entry for ID 62 to the end of all 22 TR3 level files (`3\DATA\*.TR2`) and the
    6 Gold levels (*The Lost Artifact*, `3\DATA\LA\*.TR2`).
 
+Gold levels reach samples through a lookup table at the start of `MAIN.SFX` (see
+[docs/FORMAT_NOTES.md](docs/FORMAT_NOTES.md)), so for them the tool also claims one unused table slot.
+
 Originals are saved to `3\_backup_aha\` first and are never overwritten.
 
 ## Requirements
@@ -49,8 +52,8 @@ alone), `--force` (accept files that changed since the last install), `--remove-
 ## Notes and limitations
 
 - **Verified in game:** TR3 Remastered, level JUNGLE – the "aha" plays on pickups at normal
-  speed. The other main levels and the Gold levels are patched with the identical procedure
-  but have not each been playtested (Gold: in-game test pending).
+  speed – and the Gold levels (*The Lost Artifact*). The other main levels are patched with the
+  identical procedure as JUNGLE but have not each been playtested.
 - `MAIN.SFX` is replaced as a whole, so this conflicts with other mods that also replace
   TR3's `MAIN.SFX`. Install order matters; `restore` returns the vanilla file.
 - A Steam update or "Verify integrity of game files" restores the originals. Run `install`

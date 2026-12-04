@@ -37,17 +37,26 @@ the data but not confirmed by other sources; **unknown** = not understood yet.
   The TR2 "aha" is 11025 Hz, 0.61 s, so it is resampled to 22050 Hz.
 - **Verified in game:** appending a new blob at the end and pointing a new `SampleIndices`
   entry (sample number 414) at it works; the engine reads the sound map from the `.TR2`.
-- **Unknown:** the role of the 740-byte header. It is not a sample-number lookup (levels
-  reference numbers above 369). Leaving it unchanged worked.
+- **Verified:** the 740-byte header is the sample lookup table used by the **Gold** levels: a
+  Gold level's sample number `n` means wav `header[n]` (`-1` = unused). Check: of 548 sound IDs
+  that Gold levels share with JUNGLE, 525 resolve to exactly JUNGLE's wav through the table;
+  all 254 sample numbers referenced by Gold levels have a valid entry.
+- **Observed:** main-campaign levels use wav numbers directly (they reference 0–413, all 414
+  wavs), so the table does not matter for them; leaving the table untouched worked for JUNGLE.
 - TR3's samples contain no copy of the TR2 "aha" (no identical or same-size blob).
 
 ## Gold (The Lost Artifact, `3\DATA\LA`)
 
 - **Verified:** 6 levels (CHUNNEL, SCOTLAND, SLINC, UNDERSEA, WILLSDEN, ZOO), same TR3 level
   format and sound-section layout; `SoundMap[62] == -1` in all of them.
-- **Observed:** there is no separate `MAIN.SFX` for Gold and the levels reference sample numbers
-  up to 369 only, so they appear to share `3\SFX\MAIN.SFX`.
-  Whether the game really loads Gold sounds from the shared file is to be confirmed in game.
+- **Verified:** no separate Gold `MAIN.SFX`; Gold levels use `3\SFX\MAIN.SFX` but with their own
+  sample numbering (e.g. sound ID 22 uses sample 27 in SCOTLAND and 28 in JUNGLE), translated by
+  the table at the start of `MAIN.SFX` (see above).
+- **Verified in game:** using the main-level approach (sample number 414) the Gold levels stay
+  silent, because 414 is outside the 370-entry table. Pointing a free table slot at the new wav
+  and using that slot number in the Gold levels' `SampleIndices` makes the "aha" play.
+- Slot choice: the smallest entry that is `-1` in `MAIN.SFX`, not referenced by any Gold level
+  and, when possible, also `-1` in `MISSINGSOUNDS.MSS` (slot 85 on the tested install).
 - Backups of Gold levels go to `_backup_aha\LA\`; manifest keys are `LA/<name>`.
 
 ## Not investigated
